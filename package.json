@@ -1,17 +1,39 @@
 {
   "name": "omni-audit",
   "version": "1.0.0",
-  "description": "",
-  "main": "",
+  "description": "AI-powered compliance assistant with PDF RAG over uploaded policies.",
+  "main": "src/server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node server.js"
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "worker": "node src/workers/pdfProcessingWorker.js",
+    "migrate": "node src/db/migrate.js",
+    "client": "vite --host 0.0.0.0 --config client/vite.config.js",
+    "client:build": "vite build --config client/vite.config.js",
+    "test": "node --check src/server.js && node --check src/workers/pdfProcessingWorker.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "express": "^5.2.1"
+    "@google/genai": "^1.29.1",
+    "@vitejs/plugin-react": "^5.2.0",
+    "bcrypt": "^6.0.0",
+    "bullmq": "^5.66.1",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
+    "express": "^5.2.1",
+    "ioredis": "^5.8.2",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.0.2",
+    "pdf-parse": "^2.4.5",
+    "pg": "^8.22.0",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
+    "vite": "^7.3.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.11"
   }
 }
