@@ -15,6 +15,12 @@ function buildContext(chunks) {
 }
 
 async function answerPolicyQuestion({ userId, question }) {
+  const hasCompletedDocuments = await documentRepository.hasCompletedDocuments(userId);
+
+  if (!hasCompletedDocuments) {
+    throw new AppError("No completed policy documents are available for this question.", 400);
+  }
+
   const questionEmbedding = await generateEmbedding(question);
   const relevantChunks = await documentRepository.getRelevantChunks({
     userId,
@@ -23,7 +29,7 @@ async function answerPolicyQuestion({ userId, question }) {
   });
 
   if (relevantChunks.length === 0) {
-    throw new AppError("No processed policy documents are available for this question.", 400);
+    throw new AppError("No embedded policy chunks are available for this question.", 400);
   }
 
   const answer = await generateAnswer({

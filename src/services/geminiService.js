@@ -161,6 +161,23 @@ function getParsedErrorPayload(error) {
   return parseJsonObject(error?.message);
 }
 
+function isHardQuotaError(error) {
+  const parsedErrorPayload = getParsedErrorPayload(error);
+  const message = [
+    error?.message,
+    parsedErrorPayload?.message,
+    parsedErrorPayload?.error?.message,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  return (
+    message.includes("exceeded your current quota") ||
+    message.includes("check your plan and billing")
+  );
+}
+
 function getGeminiRetryDelayMs(error) {
   const parsedErrorPayload = getParsedErrorPayload(error);
 
@@ -286,7 +303,18 @@ async function withEmbeddingRetry(operation, options = {}) {
     try {
       return await operation();
     } catch (error) {
-      if (!isRateLimitError(error) || attempt >= MAX_EMBEDDING_RETRIES) {
+      if (
+        !isRateLimitError(error) ||
+        isHardQuotaError(error) ||
+        attempt >= MAX_EMBEDDING_RETRIES
+      ) {
+        if (isHardQuotaError(error)) {
+          logRateLimitError(error, options);
+          console.error(
+            `Gemini quota appears exhausted for BullMQ job ${jobId || "n/a"}; stopping retries until quota resets or billing/limits change.`
+          );
+        }
+
         throw error;
       }
 
@@ -399,13 +427,24 @@ async function generateEmbeddings(texts, options = {}) {
   const batchEmbeddings = await mapWithConcurrency(
     batches,
     env.geminiEmbeddingConcurrency,
-    (batch, index) =>
-      generateEmbeddingBatch(batch, {
+    async (batch, index) => {
+      const embeddings = await generateEmbeddingBatch(batch, {
         ...options,
         batchNumber: index + 1,
         stats,
         totalBatches: batches.length,
-      })
+      });
+
+      if (options.onBatchComplete) {
+        await options.onBatchComplete({
+          batchIndex: index,
+          embeddings,
+          startIndex: index * env.geminiEmbeddingBatchSize,
+        });
+      }
+
+      return embeddings;
+    }
   );
   const embeddings = batchEmbeddings.flat();
 

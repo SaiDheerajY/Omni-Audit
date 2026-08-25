@@ -150,11 +150,26 @@ async function getRelevantChunks({ userId, embedding, limit = 5 }) {
     .slice(0, limit);
 }
 
+async function hasCompletedDocuments(userId) {
+  const result = await pool.query(
+    `SELECT EXISTS (
+       SELECT 1
+       FROM documents
+       WHERE user_id = $1
+         AND processing_status = 'completed'
+     ) AS exists`,
+    [userId]
+  );
+
+  return result.rows[0]?.exists === true;
+}
+
 module.exports = {
   createDocument,
   deleteDocumentForUser,
   findDocumentById,
   getRelevantChunks,
+  hasCompletedDocuments,
   listChunksByDocumentId,
   listDocumentsByUser,
   replaceDocumentChunks,

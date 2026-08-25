@@ -54,6 +54,16 @@ async function generateDocumentEmbeddings(documentId, options = {}) {
       throw new Error(`Document ${documentId} has no chunks to embed.`);
     }
 
+    const chunksToEmbed = chunks.filter((chunk) => !chunk.embedding);
+
+    if (chunksToEmbed.length === 0) {
+      await documentRepository.updateDocumentStatus(documentId, "completed");
+      console.log(
+        `Document ${documentId} already has embeddings for all ${chunks.length} chunks (BullMQ job ${jobId || "n/a"}).`
+      );
+      return;
+    }
+
     const totalExtractedTextLength = chunks.reduce(
       (total, chunk) => total + chunk.chunk_text.length,
       0
@@ -64,6 +74,7 @@ async function generateDocumentEmbeddings(documentId, options = {}) {
       `Starting embedding generation for document ${documentId} (BullMQ job ${jobId || "n/a"}).`
     );
     console.log(`Total chunks: ${chunks.length}.`);
+    console.log(`Chunks requiring embeddings: ${chunksToEmbed.length}.`);
     console.log(`Total extracted text length: ${totalExtractedTextLength} characters.`);
     console.log(`Average chunk size: ${averageChunkSize} characters.`);
 
@@ -74,18 +85,33 @@ async function generateDocumentEmbeddings(documentId, options = {}) {
     }
 
     const { embeddings, stats } = await generateEmbeddings(
-      chunks.map((chunk) => chunk.chunk_text),
-      { documentId, jobId }
-    );
-    const chunksWithEmbeddings = chunks.map((chunk, index) => ({
-      id: chunk.id,
-      embedding: embeddings[index],
-    }));
+      chunksToEmbed.map((chunk) => chunk.chunk_text),
+      {
+        documentId,
+        jobId,
+        onBatchComplete: async ({ embeddings: batchEmbeddings, startIndex }) => {
+          const batchChunks = chunksToEmbed.slice(
+            startIndex,
+            startIndex + batchEmbeddings.length
+          );
 
-    await documentRepository.updateChunkEmbeddings(chunksWithEmbeddings);
+          await documentRepository.updateChunkEmbeddings(
+            batchChunks.map((chunk, index) => ({
+              id: chunk.id,
+              embedding: batchEmbeddings[index],
+            }))
+          );
+
+          console.log(
+            `Saved ${batchChunks.length} chunk embeddings for document ${documentId} (BullMQ job ${jobId || "n/a"}, batch starting at chunk ${startIndex}).`
+          );
+        },
+      }
+    );
+
     await documentRepository.updateDocumentStatus(documentId, "completed");
     console.log(
-      `Completed embedding generation for document ${documentId} (BullMQ job ${jobId || "n/a"}): total chunks=${chunks.length}, embedding API calls=${stats.apiCalls}, retries=${stats.retryCount}.`
+      `Completed embedding generation for document ${documentId} (BullMQ job ${jobId || "n/a"}): total chunks=${chunks.length}, embedded chunks=${embeddings.length}, embedding API calls=${stats.apiCalls}, retries=${stats.retryCount}.`
     );
   } catch (error) {
     await documentRepository.updateDocumentStatus(documentId, "failed");

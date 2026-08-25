@@ -3,7 +3,11 @@ const IORedis = require("ioredis");
 const { env } = require("../config/env");
 
 const connection = new IORedis(env.redisUrl, {
+  lazyConnect: true,
   maxRetriesPerRequest: null,
+  retryStrategy(times) {
+    return Math.min(times * 1000, 10000);
+  },
 });
 
 const pdfProcessingQueue = new Queue("pdf-processing", {
@@ -32,7 +36,10 @@ async function enqueuePdfEmbedding(documentId) {
   await pdfProcessingQueue.add(
     "generate-pdf-embeddings",
     { documentId },
-    defaultJobOptions
+    {
+      ...defaultJobOptions,
+      attempts: 1,
+    }
   );
 }
 

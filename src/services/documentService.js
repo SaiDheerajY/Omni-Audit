@@ -17,8 +17,13 @@ async function uploadDocument({ userId, file }) {
     uploadPath: file.path,
   });
 
-  await parseUploadedDocument(document.id);
-  await enqueuePdfEmbedding(document.id);
+  try {
+    await parseUploadedDocument(document.id);
+    await enqueuePdfEmbedding(document.id);
+  } catch (error) {
+    await documentRepository.updateDocumentStatus(document.id, "failed");
+    throw error;
+  }
 
   return documentRepository.findDocumentById(document.id);
 }
@@ -44,8 +49,6 @@ async function removeUploadedFile(uploadPath) {
 }
 
 async function deleteDocument({ userId, documentId }) {
-  await removeQueuedPdfJobs(documentId);
-
   const deletedDocument = await documentRepository.deleteDocumentForUser({
     documentId,
     userId,
@@ -55,6 +58,7 @@ async function deleteDocument({ userId, documentId }) {
     throw new AppError("Document was not found.", 404);
   }
 
+  await removeQueuedPdfJobs(documentId);
   await removeUploadedFile(deletedDocument.upload_path);
 }
 
